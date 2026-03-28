@@ -397,6 +397,17 @@ public:
         while (msg.message != WM_QUIT) {
             // PeekMessageを使うことで、Windowsの処理待ちをせずにループを全力で回す
             if (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+
+                // ▼▼ ここを追加: Enterキーで解答を送信する処理 ▼▼
+                if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN) {
+                    // 現在の画面が「解答入力待ち」で、かつカーソルが入力欄にある場合
+                    if (m_state == AppState::InputWaiting && GetFocus() == m_hEditAnswer) {
+                        SubmitAnswer(); // 解答処理を実行
+                        continue;       // これ以上キー入力として処理しない（Windows標準の「ポン」というエラー音も防げます）
+                    }
+                }
+                // ▲▲ ここを追加 ▲▲
+
                 TranslateMessage(&msg);
                 DispatchMessage(&msg);
             }
@@ -729,7 +740,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
         0,                              // 拡張ウィンドウスタイル
         CLASS_NAME,                     // ウィンドウクラス名
         L"フラッシュ暗算",                // ウィンドウタイトル
-        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,            // ウィンドウスタイル (標準的な枠あり)
+        (WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX) | WS_CLIPCHILDREN,
         CW_USEDEFAULT, CW_USEDEFAULT,   // X, Y座標
         800, 600,                       // 幅, 高さ
         NULL,       // 親ウィンドウ

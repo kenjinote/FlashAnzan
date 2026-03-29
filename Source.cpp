@@ -51,6 +51,38 @@ struct HistoryData {
     int correct = 0;
 };
 
+// 多言語対応 (国際化) システム - リソースファイル版
+struct I18n {
+    static HINSTANCE hInst;
+
+    // 初期化時にインスタンスハンドルを受け取る
+    static void Init(HINSTANCE hInstance) {
+        hInst = hInstance;
+    }
+
+    // リソースから文字列を取得する (Windowsが自動で現在の言語を選択してくれる！)
+    static std::wstring Get(UINT id) {
+        wchar_t buf[256];
+        int len = LoadStringW(hInst, id, buf, 256);
+        if (len > 0) return std::wstring(buf, len);
+        return L""; // 失敗時は空文字
+    }
+
+    static const wchar_t* GetFontFamily() {
+        LANGID langId = GetThreadUILanguage();
+        WORD primaryLang = PRIMARYLANGID(langId);
+        if (primaryLang == LANG_ENGLISH) return L"Segoe UI";
+        if (primaryLang == LANG_KOREAN) return L"Malgun Gothic";
+        if (primaryLang == LANG_CHINESE) {
+            WORD subLang = SUBLANGID(langId);
+            if (subLang == SUBLANG_CHINESE_SIMPLIFIED || subLang == SUBLANG_CHINESE_SINGAPORE) return L"Microsoft YaHei";
+            return L"Microsoft JhengHei";
+        }
+        return L"Meiryo";
+    }
+};
+HINSTANCE I18n::hInst = NULL;
+
 class FlashAnzanApp {
 private:
     HWND m_hwnd;
@@ -97,6 +129,8 @@ private:
     ID2D1SolidColorBrush* m_pAxisBrush = nullptr; // グラフの軸の色
     ID2D1SolidColorBrush* m_pWhiteBrush = nullptr; // 大会仕様のフラッシュ文字色（白）
 
+    HFONT hFont = NULL;
+
     // Direct2Dのリソースを作成する
     void CreateDeviceResources() {
         if (!m_pRenderTarget && m_hwnd != NULL) {
@@ -136,44 +170,59 @@ private:
     }
 
     // UIコントロールを作成する
+    // UIコントロールを作成する
     void CreateControls(HINSTANCE hInstance) {
+        hFont = CreateFontW(-16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+            DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
+            I18n::GetFontFamily());
 
         m_hComboDigits = CreateWindowEx(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST, 220, 220, 100, 200, m_hwnd, NULL, hInstance, NULL);
         m_hComboCount = CreateWindowEx(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST, 350, 220, 100, 200, m_hwnd, NULL, hInstance, NULL);
         m_hComboSpeed = CreateWindowEx(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST, 480, 220, 100, 200, m_hwnd, NULL, hInstance, NULL);
 
         // ボタン類
-        m_hBtnStart = CreateWindowEx(0, L"BUTTON", L"スタート", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 300, 300, 200, 50, m_hwnd, (HMENU)ID_BTN_START, hInstance, NULL);
-        m_hBtnHistory = CreateWindowEx(0, L"BUTTON", L"履歴を見る", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 300, 370, 200, 50, m_hwnd, (HMENU)ID_BTN_HISTORY, hInstance, NULL);
+        m_hBtnStart = CreateWindowEx(0, L"BUTTON", I18n::Get(IDS_BTN_START).c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 300, 300, 200, 50, m_hwnd, (HMENU)ID_BTN_START, hInstance, NULL);
+        m_hBtnHistory = CreateWindowEx(0, L"BUTTON", I18n::Get(IDS_BTN_HISTORY).c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 300, 370, 200, 50, m_hwnd, (HMENU)ID_BTN_HISTORY, hInstance, NULL);
+        m_hBtnBack = CreateWindowEx(0, L"BUTTON", I18n::Get(IDS_BTN_BACK).c_str(), WS_CHILD | BS_PUSHBUTTON, 300, 480, 200, 50, m_hwnd, (HMENU)ID_BTN_BACK, hInstance, NULL);
 
-        // 戻るボタンはグラフと被らないように一番下 (Y=480) に移動
-        m_hBtnBack = CreateWindowEx(0, L"BUTTON", L"タイトルへ戻る", WS_CHILD | BS_PUSHBUTTON, 300, 480, 200, 50, m_hwnd, (HMENU)ID_BTN_BACK, hInstance, NULL);
-
-        // 解答入力 (コンボボックスと同じ Y=220 付近)
+        // 解答入力
         m_hEditAnswer = CreateWindowEx(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | ES_NUMBER | ES_AUTOHSCROLL | ES_CENTER, 300, 220, 200, 40, m_hwnd, NULL, hInstance, NULL);
-        m_hBtnSubmit = CreateWindowEx(0, L"BUTTON", L"解答する", WS_CHILD | BS_PUSHBUTTON, 300, 300, 200, 50, m_hwnd, (HMENU)ID_BTN_SUBMIT, hInstance, NULL);
+        m_hBtnSubmit = CreateWindowEx(0, L"BUTTON", I18n::Get(IDS_BTN_SUBMIT).c_str(), WS_CHILD | BS_PUSHBUTTON, 300, 300, 200, 50, m_hwnd, (HMENU)ID_BTN_SUBMIT, hInstance, NULL);
 
-        // 1. 桁数の選択肢を追加 (1桁～5桁)
+        SendMessage(m_hComboDigits, WM_SETFONT, (WPARAM)hFont, FALSE);
+        SendMessage(m_hComboCount, WM_SETFONT, (WPARAM)hFont, FALSE);
+        SendMessage(m_hComboSpeed, WM_SETFONT, (WPARAM)hFont, FALSE);
+        SendMessage(m_hBtnStart, WM_SETFONT, (WPARAM)hFont, FALSE);
+        SendMessage(m_hBtnHistory, WM_SETFONT, (WPARAM)hFont, FALSE);
+        SendMessage(m_hBtnBack, WM_SETFONT, (WPARAM)hFont, FALSE);
+        SendMessage(m_hEditAnswer, WM_SETFONT, (WPARAM)hFont, FALSE);
+        SendMessage(m_hBtnSubmit, WM_SETFONT, (WPARAM)hFont, FALSE);
+
+        // 1. 桁数の選択肢を追加
         for (int i = 1; i <= 5; ++i) {
-            std::wstring str = std::to_wstring(i) + L"桁";
+            std::wstring str = std::to_wstring(i) + I18n::Get(IDS_UNIT_DIGIT);
             SendMessage(m_hComboDigits, CB_ADDSTRING, 0, (LPARAM)str.c_str());
         }
-        SendMessage(m_hComboDigits, CB_SETCURSEL, 2, 0); // 初期値を「3桁」(インデックス2)に設定
+        SendMessage(m_hComboDigits, CB_SETCURSEL, 2, 0);
 
-        // 2. 口数の選択肢を追加 (5, 10, 15, 20, 25口)
+        // 2. 口数の選択肢を追加
         const int counts[] = { 5, 10, 15, 20, 25 };
         for (int i = 0; i < 5; ++i) {
-            std::wstring str = std::to_wstring(counts[i]) + L"口";
+            std::wstring str = std::to_wstring(counts[i]) + I18n::Get(IDS_UNIT_COUNT);
             SendMessage(m_hComboCount, CB_ADDSTRING, 0, (LPARAM)str.c_str());
         }
-        SendMessage(m_hComboCount, CB_SETCURSEL, 0, 0); // 初期値を「5口」(インデックス0)に設定
+        SendMessage(m_hComboCount, CB_SETCURSEL, 0, 0);
 
-        // 3. 表示速度の選択肢を追加 (1秒, 0.5秒, 0.3秒, 0.2秒, 0.1秒)
-        const wchar_t* speeds[] = { L"1.0秒", L"0.5秒", L"0.3秒", L"0.2秒", L"0.1秒" };
+        // 3. 表示速度の選択肢を追加
+        const float speedVals[] = { 1.0f, 0.5f, 0.3f, 0.2f, 0.1f };
         for (int i = 0; i < 5; ++i) {
-            SendMessage(m_hComboSpeed, CB_ADDSTRING, 0, (LPARAM)speeds[i]);
+            wchar_t buf[32];
+            swprintf_s(buf, 32, L"%.1f", speedVals[i]);
+            std::wstring str = std::wstring(buf) + I18n::Get(IDS_UNIT_SEC);
+            SendMessage(m_hComboSpeed, CB_ADDSTRING, 0, (LPARAM)str.c_str());
         }
-        SendMessage(m_hComboSpeed, CB_SETCURSEL, 1, 0); // 初期値を「0.5秒」(インデックス1)に設定
+        SendMessage(m_hComboSpeed, CB_SETCURSEL, 1, 0);
     }
 
     // 起動時にデータベースから履歴を読み込む
@@ -310,6 +359,7 @@ public:
         m_state(AppState::Title) {}
 
     ~FlashAnzanApp() {
+        DeleteObject(hFont);
         DiscardDeviceResources();
         if (m_db) {
             sqlite3_close(m_db);
@@ -443,6 +493,7 @@ public:
             ShowWindow(m_hComboDigits, SW_SHOW); ShowWindow(m_hComboCount, SW_SHOW);
             ShowWindow(m_hComboSpeed, SW_SHOW); ShowWindow(m_hBtnStart, SW_SHOW);
             ShowWindow(m_hBtnHistory, SW_SHOW);
+            SetFocus(m_hBtnStart);
             break;
         case AppState::InputWaiting:
             ShowWindow(m_hEditAnswer, SW_SHOW); ShowWindow(m_hBtnSubmit, SW_SHOW);
@@ -452,6 +503,7 @@ public:
         case AppState::History:
         case AppState::Result:
             ShowWindow(m_hBtnBack, SW_SHOW);
+            SetFocus(m_hBtnBack);
             break;
         }
         InvalidateRect(m_hwnd, NULL, FALSE);
@@ -538,16 +590,16 @@ public:
         switch (m_state) {
         case AppState::Title:
         {
-            // 1. タイトル描画 (大フォント、Y=0～120)
             D2D1_RECT_F titleRect = fullRect;
             titleRect.bottom = 120.0f;
-            m_pRenderTarget->DrawText(L"フラッシュ暗算", 7, m_pTextFormatTitle, titleRect, m_pBlackBrush);
+            std::wstring title = I18n::Get(IDS_APP_TITLE);
+            m_pRenderTarget->DrawText(title.c_str(), static_cast<UINT32>(title.length()), m_pTextFormatTitle, titleRect, m_pBlackBrush);
 
-            // 2. 「設定」テキスト描画 (中フォント、Y=130～170 (コンボボックスの上))
             D2D1_RECT_F configRect = fullRect;
             configRect.top = 130.0f;
             configRect.bottom = 170.0f;
-            m_pRenderTarget->DrawText(L"設定", 2, m_pTextFormatLabel, configRect, m_pBlackBrush);
+            std::wstring setting = I18n::Get(IDS_LABEL_SETTINGS);
+            m_pRenderTarget->DrawText(setting.c_str(), static_cast<UINT32>(setting.length()), m_pTextFormatLabel, configRect, m_pBlackBrush);
         }
         break;
         case AppState::Countdown:
@@ -573,10 +625,10 @@ public:
         break;
         case AppState::InputWaiting:
         {
-            // ラベル描画 (中フォント、エディットの上)
             D2D1_RECT_F labelRect = fullRect;
             labelRect.bottom = 170.0f;
-            m_pRenderTarget->DrawText(L"答えは？", 4, m_pTextFormatLabel, labelRect, m_pBlackBrush);
+            std::wstring ansLabel = I18n::Get(IDS_LABEL_ANSWER);
+            m_pRenderTarget->DrawText(ansLabel.c_str(), static_cast<UINT32>(ansLabel.length()), m_pTextFormatLabel, labelRect, m_pBlackBrush);
         }
         break;
         case AppState::History:
@@ -584,10 +636,11 @@ public:
             // 1. タイトル描画
             D2D1_RECT_F titleRect = fullRect;
             titleRect.bottom = 100.0f;
-            m_pRenderTarget->DrawText(L"成績履歴 (正答率)", 11, m_pTextFormatTitle, titleRect, m_pBlackBrush);
+            std::wstring histTitle = I18n::Get(IDS_LABEL_HISTORY);
+            m_pRenderTarget->DrawText(histTitle.c_str(), static_cast<UINT32>(histTitle.length()), m_pTextFormatTitle, titleRect, m_pBlackBrush);
 
             if (m_history.empty()) {
-                std::wstring emptyText = L"まだプレイ履歴がありません。";
+                std::wstring emptyText = I18n::Get(IDS_EMPTY_HISTORY);
                 D2D1_RECT_F listRect = fullRect;
                 listRect.top = 150.0f;
                 m_pRenderTarget->DrawText(emptyText.c_str(), static_cast<UINT32>(emptyText.length()), m_pTextFormatLabel, listRect, m_pBlackBrush);
@@ -640,8 +693,8 @@ public:
                     m_pRenderTarget->DrawText(rateText.c_str(), static_cast<UINT32>(rateText.length()), m_pTextFormatHistory, textRect, m_pBlackBrush);
 
                     // 6. X軸の下に設定内容のラベルを描画
-                    wchar_t labelBuf[32];
-                    swprintf_s(labelBuf, 32, L"%d桁\n%.1fs", key.digits, key.speed);
+                    wchar_t labelBuf[64];
+                    swprintf_s(labelBuf, 64, L"%d%s\n%.1f%s", key.digits, I18n::Get(IDS_UNIT_DIGIT).c_str(), key.speed, I18n::Get(IDS_UNIT_SEC).c_str());
                     D2D1_RECT_F labelRect = D2D1::RectF(xCenter - 40.0f, graphBottom + 5.0f, xCenter + 40.0f, graphBottom + 50.0f);
                     m_pRenderTarget->DrawText(labelBuf, static_cast<UINT32>(wcslen(labelBuf)), m_pTextFormatHistory, labelRect, m_pBlackBrush);
 
@@ -653,7 +706,7 @@ public:
         case AppState::Result:
         {
             // 1. 結果のタイトル描画 (正解なら赤、不正解なら青)
-            std::wstring resultTitle = m_isCorrect ? L"大正解！！" : L"残念...";
+            std::wstring resultTitle = m_isCorrect ? I18n::Get(IDS_RESULT_CORRECT) : I18n::Get(IDS_RESULT_WRONG);
             ID2D1SolidColorBrush* titleBrush = m_isCorrect ? m_pRedBrush : m_pBlueBrush;
 
             D2D1_RECT_F titleRect = fullRect;
@@ -661,8 +714,8 @@ public:
             m_pRenderTarget->DrawText(resultTitle.c_str(), static_cast<UINT32>(resultTitle.length()), m_pTextFormatTitle, titleRect, titleBrush);
 
             // 2. 詳細テキストの描画 (ユーザーの解答と実際の正解)
-            std::wstring detailText = L"あなたの解答: " + std::to_wstring(m_userAnswer) + L"\n" +
-                L"正解の数値: " + std::to_wstring(m_correctAnswer);
+            std::wstring detailText = I18n::Get(IDS_RESULT_YOUR) + std::to_wstring(m_userAnswer) + L"\n" +
+                I18n::Get(IDS_RESULT_ANS) + std::to_wstring(m_correctAnswer);
 
             D2D1_RECT_F detailRect = fullRect;
             detailRect.top = 180.0f;   // タイトルの少し下から
@@ -723,6 +776,16 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     _In_ LPWSTR    lpCmdLine,
     _In_ int       nCmdShow)
 {
+    // 言語を英語に設定
+    //SetThreadUILanguage(MAKELCID(MAKELANGID(LANG_JAPANESE, SUBLANG_JAPANESE_JAPAN), SORT_DEFAULT));
+    //SetThreadUILanguage(MAKELCID(MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US), SORT_DEFAULT));
+    //SetThreadUILanguage(MAKELCID(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL), SORT_DEFAULT));
+    //SetThreadUILanguage(MAKELCID(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED), SORT_DEFAULT));
+    //SetThreadUILanguage(MAKELCID(MAKELANGID(LANG_KOREAN, SUBLANG_DEFAULT), SORT_DEFAULT));
+    //SetThreadUILanguage(MAKELCID(MAKELANGID(LANG_SPANISH, SUBLANG_DEFAULT), SORT_DEFAULT));
+    //SetThreadUILanguage(MAKELCID(MAKELANGID(LANG_RUSSIAN, SUBLANG_DEFAULT), SORT_DEFAULT));
+
+    I18n::Init(hInstance);
     // 1. ウィンドウクラスの登録
     const wchar_t CLASS_NAME[] = L"FlashAnzanWindowClass";
 
@@ -739,7 +802,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     HWND hwnd = CreateWindowEx(
         0,                              // 拡張ウィンドウスタイル
         CLASS_NAME,                     // ウィンドウクラス名
-        L"フラッシュ暗算",                // ウィンドウタイトル
+        I18n::Get(IDS_APP_TITLE).c_str(),                // ウィンドウタイトル
         (WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX) | WS_CLIPCHILDREN,
         CW_USEDEFAULT, CW_USEDEFAULT,   // X, Y座標
         800, 600,                       // 幅, 高さ

@@ -147,7 +147,7 @@ private:
                 m_pRenderTarget->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::Black), &m_pBlackBrush);
                 m_pRenderTarget->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::Red), &m_pRedBrush);
                 m_pRenderTarget->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::Blue), &m_pBlueBrush);
-                m_pRenderTarget->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::CornflowerBlue), &m_pBarBrush);
+                m_pRenderTarget->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::Coral), &m_pBarBrush);
                 m_pRenderTarget->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::Gray), &m_pAxisBrush);
                 m_pRenderTarget->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White), &m_pWhiteBrush);
             }
@@ -353,6 +353,66 @@ private:
         }
     }
 
+    // デモ用データをデータベースに挿入する関数（データが空のときのみ実行）
+    void GenerateDemoDataIfEmpty() {
+        const char* checkSql = "SELECT COUNT(*) FROM History;";
+        sqlite3_stmt* stmt;
+        int count = 0;
+
+        if (sqlite3_prepare_v2(m_db, checkSql, -1, &stmt, 0) == SQLITE_OK) {
+            if (sqlite3_step(stmt) == SQLITE_ROW) {
+                count = sqlite3_column_int(stmt, 0);
+            }
+            sqlite3_finalize(stmt);
+        }
+
+        // すでにデータが存在する場合は何もしない（ユーザーの邪魔をしない）
+        if (count > 0) return;
+
+        // 大量挿入を高速化するためにトランザクションを開始
+        sqlite3_exec(m_db, "BEGIN TRANSACTION;", 0, 0, 0);
+
+        const char* insertSql = "INSERT INTO History (PlayDate, Digits, Count, Speed, IsCorrect) VALUES (?, ?, ?, ?, ?);";
+        sqlite3_stmt* insertStmt;
+        sqlite3_prepare_v2(m_db, insertSql, -1, &insertStmt, 0);
+
+        // リアルなデータセットを生成するためのヘルパー関数
+        auto addData = [&](const char* dateStr, int digits, int numCount, float speed, int totalPlays, double correctRate) {
+            int correctPlays = static_cast<int>(totalPlays * correctRate);
+            for (int i = 0; i < totalPlays; ++i) {
+                sqlite3_bind_text(insertStmt, 1, dateStr, -1, SQLITE_STATIC);
+                sqlite3_bind_int(insertStmt, 2, digits);
+                sqlite3_bind_int(insertStmt, 3, numCount);
+                sqlite3_bind_double(insertStmt, 4, speed);
+                sqlite3_bind_int(insertStmt, 5, (i < correctPlays) ? 1 : 0);
+                sqlite3_step(insertStmt);
+                sqlite3_reset(insertStmt);
+            }
+            };
+
+        // ▼ リアルな学習履歴のシミュレーション ▼
+        // 初級: 2桁 10口 1.0秒 (20回プレイ, 95%正解)
+        addData("2023-10-01 10:00:00", 2, 10, 1.0f, 20, 0.95);
+
+        // 中級: 3桁 10口 0.5秒 (30回プレイ, 80%正解)
+        addData("2023-10-05 12:30:00", 3, 10, 0.5f, 30, 0.80);
+
+        // 中上級: 3桁 15口 0.3秒 (40回プレイ, 65%正解)
+        addData("2023-10-10 15:15:00", 3, 15, 0.3f, 40, 0.65);
+
+        // 上級: 4桁 10口 0.3秒 (25回プレイ, 40%正解) - ここで壁にぶつかる
+        addData("2023-10-15 20:00:00", 4, 10, 0.3f, 25, 0.40);
+
+        // 超上級: 4桁 20口 0.2秒 (15回プレイ, 20%正解)
+        addData("2023-10-20 09:45:00", 4, 20, 0.2f, 15, 0.20);
+
+        // 達人クラス: 5桁 20口 0.1秒 (10回プレイ, 10%正解) - 記念受験レベル
+        addData("2023-10-25 18:00:00", 5, 20, 0.1f, 10, 0.10);
+
+        sqlite3_finalize(insertStmt);
+        sqlite3_exec(m_db, "COMMIT;", 0, 0, 0); // 変更を確定
+    }
+
 public:
     FlashAnzanApp() : m_hwnd(NULL), m_pD2DFactory(NULL), m_pRenderTarget(NULL),
         m_pDWriteFactory(NULL), m_pTextFormatTitle(NULL), m_pTextFormatLabel(NULL), m_pTextFormatFlash(NULL), m_pTextFormatHistory(NULL), m_pBlackBrush(NULL),
@@ -393,7 +453,9 @@ public:
                 "Speed REAL, "
                 "IsCorrect INTEGER);";
             sqlite3_exec(m_db, sql, 0, 0, 0);
-
+#ifdef _DEBUG
+            GenerateDemoDataIfEmpty();
+#endif
             // 過去のデータを読み込んで m_history に反映
             LoadHistoryFromDB();
         }
@@ -776,6 +838,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     _In_ LPWSTR    lpCmdLine,
     _In_ int       nCmdShow)
 {
+#ifdef _DEBUG
     // 言語を英語に設定
     //SetThreadUILanguage(MAKELCID(MAKELANGID(LANG_JAPANESE, SUBLANG_JAPANESE_JAPAN), SORT_DEFAULT));
     //SetThreadUILanguage(MAKELCID(MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US), SORT_DEFAULT));
@@ -784,6 +847,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     //SetThreadUILanguage(MAKELCID(MAKELANGID(LANG_KOREAN, SUBLANG_DEFAULT), SORT_DEFAULT));
     //SetThreadUILanguage(MAKELCID(MAKELANGID(LANG_SPANISH, SUBLANG_DEFAULT), SORT_DEFAULT));
     //SetThreadUILanguage(MAKELCID(MAKELANGID(LANG_RUSSIAN, SUBLANG_DEFAULT), SORT_DEFAULT));
+#endif
 
     I18n::Init(hInstance);
     // 1. ウィンドウクラスの登録
